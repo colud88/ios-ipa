@@ -1,0 +1,104 @@
+name: Build iOS IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build PriceAlerts
+    runs-on: macos-14
+    env:
+      SECRETS_JSON: ${{ secrets.PRICEALERTS_SECRETS_JSON }}
+      WQ_HOST_OVERRIDE: ${{ secrets.WQ_HOST_OVERRIDE }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Python dependencies
+        run: python -m pip install --upgrade pip cryptography
+
+      - name: Generate encrypted Swift constants
+        run: |
+          set -euo pipefail
+          mkdir -p Generated
+          python tools/gen_secrets.py
+          test -s Generated/Secrets.generated.swift
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: PriceAlerts
+        run: xcodegen generate
+
+      - name: Build unsigned archive
+        working-directory: PriceAlerts
+        run: |
+          set -o pipefail
+          xcodebuild archive \
+            -project PriceAlerts.xcodeproj \
+            -scheme PriceAlertsStore \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/PriceAlerts.xcarchive \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY='' \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            | tee build/xcodebuild.log
+
+      - name: Package IPA
+        working-directory: PriceAlerts
+        run: |
+          set -euo pipefail
+          APP_PATH='build/PriceAlerts.xcarchive/Products/Applications/PriceAlerts.app'
+          test -d "$APP_PATH"
+          rm -rf build/Payload build/PriceAlerts-unsigned.ipa
+          mkdir -p build/Payload
+          cp -R "$APP_PATH" build/Payload/
+          (cd build && zip -qry PriceAlerts-unsigned.ipa Payload)
+          ls -lh build/PriceAlerts-unsigned.ipa
+
+      - name: Verify package
+        working-directory: PriceAlerts
+        run: |
+          set -euo pipefail
+          unzip -t build/PriceAlerts-unsigned.ipa >/dev/null
+          test -f build/PriceAlerts-unsigned.ipa
+          echo "IPA created successfully"
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PriceAlerts-unsigned-${{ github.run_number }}
+          path: PriceAlerts/build/PriceAlerts-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: PriceAlerts-build-log-${{ github.run_number }}
+          path: PriceAlerts/build/xcodebuild.log
+          if-no-files-found: ignore
+          retention-days: 14
