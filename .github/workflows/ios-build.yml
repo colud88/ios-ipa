@@ -12,7 +12,8 @@ permissions:
 jobs:
   build:
     name: Build PriceAlerts
-    runs-on: macos-14
+    # macos-13 使用 Intel Runner，兼容未开通 macOS ARM Runner 的账户
+    runs-on: macos-13
     env:
       SECRETS_JSON: ${{ secrets.PRICEALERTS_SECRETS_JSON }}
       WQ_HOST_OVERRIDE: ${{ secrets.WQ_HOST_OVERRIDE }}
