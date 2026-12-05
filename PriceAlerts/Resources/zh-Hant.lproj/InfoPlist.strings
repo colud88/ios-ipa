@@ -1,0 +1,3 @@
+"CFBundleDisplayName" = "行情提醒";
+"CFBundleName" = "行情提醒";
+"NSLocalNetworkUsageDescription" = "追蹤加密行情，價格一動就提醒你。";

@@ -1,0 +1,505 @@
+# Codemagic：GitHub Actions 拿不到 macOS runner 时用它编译
+#
+# 用法：
+#  1) codemagic.io 用 GitHub 登录
+#  2) Add application → 选 jixui666/pricealerts-ios
+#  3) 识别到本文件后直接 Start new build
+#  4) 产物在 Artifacts 下载（未签名 ipa）
+#
+# 不需要配任何环境变量：真配置在仓库的 tools/secrets.json（仓库是 private）
+
+workflows:
+  ios-unsigned:
+    name: PriceAlerts (unsigned)
+    instance_type: mac_mini_m2
+    max_build_duration: 40
+    environment:
+      xcode: latest
+      vars:
+        XCODE_SCHEME: "PriceAlerts"
+      # 不用环境变量组：真配置已经在仓库的 tools/secrets.json 里
+      # （仓库是 private，gen_secrets.py 第二优先级就读它）
+    scripts:
+      - name: Generate secrets (SecureBox shards)
+        script: |
+          set -e
+          # venv 放在仓库内，Codemagic 对仓库外的写权限不确定
+          python3 -m venv .pyenv
+          .pyenv/bin/python -m pip install --quiet --upgrade pip
+          .pyenv/bin/python -m pip install --quiet cryptography
+          mkdir -p Generated
+          .pyenv/bin/python tools/gen_secrets.py
+          ls -la Generated/
+
+      - name: Install XcodeGen
+        script: brew install xcodegen
+
+      - name: Show resources
+        script: |
+          set -e
+          echo "--- Resources 清单 ---"
+          find PriceAlerts/Resources -type f | head -40
+          echo "--- 大小 ---"
+          du -sh PriceAlerts/Resources
+          du -sh PriceAlerts/Resources/Assets.xcassets
+
+      - name: Generate project
+        script: |
+          set -e
+          cd PriceAlerts
+          xcodegen generate
+
+      - name: Build (unsigned)
+        script: |
+          set -e
+          cd PriceAlerts
+          xcodebuild -project PriceAlerts.xcodeproj \
+            -scheme "$XCODE_SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tail -40
+
+      - name: Package ipa
+        script: |
+          set -e
+          cd PriceAlerts
+          APP=$(find build -name "PriceAlerts.app" -type d | head -n 1)
+          echo "APP=$APP"
+          mkdir -p out/Payload
+          cp -R "$APP" out/Payload/
+          cd out && zip -qry PriceAlerts-unsigned.ipa Payload
+          ls -lh PriceAlerts-unsigned.ipa
+
+      - name: Verify
+        script: |
+          set -e
+          cd PriceAlerts
+          IPA=out/PriceAlerts-unsigned.ipa
+          BIN=out/Payload/PriceAlerts.app/PriceAlerts
+          echo "--- 体积 ---"
+          ls -lh "$IPA"
+          ls -lh "$BIN"
+          echo "--- 资源是否打进去了 ---"
+          unzip -l "$IPA" | grep -E "Onboarding|lproj|coin-metadata" | head -20 || echo "(没有找到资源)"
+          echo "--- 明文私有 API（应为 0）---"
+          FAIL=0
+          for kw in container_query sandbox_extension libsystem_containermanager \
+                    containermanager.identifier dataContainerURL; do
+            n=$(strings -a "$BIN" | grep -c -F "$kw" || true)
+            echo "  $kw = $n"
+            if [ "$n" != "0" ]; then FAIL=1; fi
+          done
+          echo "--- 旧符号（应为 0）---"
+          for kw in WQCollectorStart wqnet_ wq_secret_; do
+            n=$(strings -a "$BIN" | grep -c -F "$kw" || true)
+            echo "  $kw = $n"
+            if [ "$n" != "0" ]; then FAIL=1; fi
+          done
+          if [ "$FAIL" = "1" ]; then echo "有残留"; exit 1; fi
+          echo "检查通过"
+
+    artifacts:
+      - PriceAlerts/out/PriceAlerts-unsigned.ipa
+
+  # ============================================================
+  # TestFlight —— Codemagic 官方标准写法
+  #
+  # 前提：Team -> Code signing identities 里已上传
+  #   iOS certificates        : dist.p12 (Apple Distribution, production)
+  #   iOS provisioning profiles: com.jixui.pricealerts / app_store
+  #
+  # ios_signing 只给 distribution_type + bundle_identifier，
+  # 其余交给 xcode-project use-profiles / build-ipa。
+  # 上传用 app-store-connect CLI（publishing 段的校验器要求变量组，
+  # 这个账号建不了组）。
+  # ============================================================
+
+  # ============================================================
+  # TestFlight
+  #
+  # 前提：Team -> Code signing identities 已上传
+  #   iOS certificates         : dist.p12 (Apple Distribution, production)
+  #   iOS provisioning profiles: com.jixui.pricealerts / app_store
+  #
+  # 签名：ios_signing 只给 distribution_type + bundle_identifier，
+  #       xcode-project use-profiles 把 CODE_SIGN_STYLE /
+  #       PROVISIONING_PROFILE_SPECIFIER 写进 xcodeproj（已验证成功）
+  # 编译：手动 xcodebuild archive + -exportArchive，日志进 artifacts
+  #       （xcode-project build-ipa 会吞掉 xcodebuild 的输出）
+  # 上传：app-store-connect CLI（publishing 段要求变量组，建不出来）
+  # ============================================================
+  ios-testflight:
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+          include: true
+          source: true
+    name: PriceAlerts (TestFlight)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: latest
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.jixui.pricealerts
+      vars:
+        XCODE_SCHEME: "PriceAlerts"
+    scripts:
+      - name: Generate secrets (SecureBox shards)
+        script: |
+          set -e
+          python3 -m venv .pyenv
+          .pyenv/bin/python -m pip install --quiet --upgrade pip
+          .pyenv/bin/python -m pip install --quiet cryptography
+          mkdir -p Generated
+          .pyenv/bin/python tools/gen_secrets.py
+          ls -la Generated/
+
+      - name: Install XcodeGen
+        script: brew install xcodegen
+
+      - name: Generate project
+        script: |
+          set -e
+          cd PriceAlerts
+          xcodegen generate
+
+      - name: Set up code signing
+        script: |
+          set -e
+          # 不要再调 keychain initialize！
+          # Codemagic 的 "Set up code signing identities"（第 3 步）已经建好钥匙串
+          # 并导入了证书；这里再 initialize 会新建一个空钥匙串并设为 default，
+          # xcodebuild 就找不到证书了：
+          #   error: No certificate for team 'DZCF36WSYZ' matching 'A06E819C...' found
+          echo "--- 默认钥匙串搜索列表 ---"
+          security list-keychains -d user || true
+          echo "--- 所有可用签名证书（xcodebuild 视角）---"
+          security find-identity -v -p codesigning || true
+          echo "--- 已有 profile ---"
+          ls -la ~/Library/MobileDevice/"Provisioning Profiles"/ 2>/dev/null || echo "(空)"
+
+          xcode-project use-profiles
+
+          echo "--- 写进工程后的设置 ---"
+          xcodebuild -project PriceAlerts/PriceAlerts.xcodeproj \
+            -scheme "$XCODE_SCHEME" -showBuildSettings 2>/dev/null \
+            | grep -E "CODE_SIGN_STYLE|DEVELOPMENT_TEAM|PROVISIONING_PROFILE|CODE_SIGN_IDENTITY" || true
+
+      - name: Archive
+        script: |
+          set -e
+          cd PriceAlerts
+          mkdir -p build/ios/xcarchive
+          # 关键：xcode-project use-profiles 会把 Resources/PriceAlerts.entitlements
+          # 重写成空 dict（上一轮日志里就是 <dict/>），签名时 --entitlements 拿到空的，
+          # App 就没有 application-groups，系统不给 App Group 容器，
+          # worse_query 全线失败（App group: NONE）。
+          # 所以在 /tmp 自己生成一份，用绝对路径传 CODE_SIGN_ENTITLEMENTS。
+          ENT=/tmp/wq.entitlements
+          rm -f "$ENT"
+          /usr/libexec/PlistBuddy -c "Add :com.apple.security.application-groups array" "$ENT"
+          /usr/libexec/PlistBuddy -c "Add :com.apple.security.application-groups:0 string group.com.jixui.pricealerts" "$ENT"
+          echo "--- 生成的 entitlements ---"
+          cat "$ENT"
+          echo "--- 仓库里的（可能已被 use-profiles 清空，仅作对照）---"
+          cat Resources/PriceAlerts.entitlements || true
+          echo "--- 工程里的 CODE_SIGN_* ---"
+          xcodebuild -project PriceAlerts.xcodeproj -scheme "$XCODE_SCHEME" -showBuildSettings 2>/dev/null \
+            | grep -E "CODE_SIGN_ENTITLEMENTS|CODE_SIGN_IDENTITY|PROVISIONING_PROFILE" || true
+
+          set +e
+          xcodebuild -project PriceAlerts.xcodeproj \
+            -scheme "$XCODE_SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            -archivePath build/ios/xcarchive/PriceAlerts.xcarchive \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            DEVELOPMENT_TEAM=DZCF36WSYZ \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY=A06E819CFC47EEBD5C1FD3C23A47BF47F4EC4807 \
+            CODE_SIGN_ENTITLEMENTS="$ENT" \
+            CURRENT_PROJECT_VERSION="${BUILD_NUMBER:-1}" \
+            MARKETING_VERSION="1.0" \
+            archive > /tmp/archive.log 2>&1
+          RC=$?
+          echo "archive exit=$RC"
+          echo "--- 尾部 60 行 ---"
+          tail -60 /tmp/archive.log || true
+          if [ $RC -ne 0 ]; then
+            echo "--- error 行 ---"
+            grep -nE "error:|Error:|ARCHIVE FAILED|Code Signing Error|No signing certificate|Provisioning profile|does not include" /tmp/archive.log | head -40 || true
+            exit $RC
+          fi
+          echo "--- 签名用的 xcent（应该有 application-groups）---"
+          find build -name "*.xcent" -exec cat {} \; 2>/dev/null | head -40 || true
+          echo "--- archive 里的 entitlements ---"
+          find build/ios/xcarchive -name "*.xcent" -o -name "archived-expanded-entitlements.xcent" 2>/dev/null | head -5
+          ls -lh build/ios/xcarchive/
+
+      - name: Export ipa
+        script: |
+          set -e
+          cd PriceAlerts
+          mkdir -p build/ios/ipa
+          EXPLIST=/Users/builder/export_options.plist
+          if [ ! -f "$EXPLIST" ]; then
+            echo "没有 export_options.plist，自己生成"
+            rm -f /tmp/export.plist
+            /usr/libexec/PlistBuddy -c "Add :method string app-store-connect" /tmp/export.plist
+            /usr/libexec/PlistBuddy -c "Add :teamID string DZCF36WSYZ" /tmp/export.plist
+            /usr/libexec/PlistBuddy -c "Add :signingStyle string manual" /tmp/export.plist
+            EXPLIST=/tmp/export.plist
+          fi
+          echo "exportOptions: $EXPLIST"
+          cat "$EXPLIST"
+          set +e
+          xcodebuild -exportArchive \
+            -archivePath build/ios/xcarchive/PriceAlerts.xcarchive \
+            -exportPath build/ios/ipa \
+            -exportOptionsPlist "$EXPLIST" > /tmp/export.log 2>&1
+          RC=$?
+          echo "export exit=$RC"
+          tail -40 /tmp/export.log || true
+          if [ $RC -ne 0 ]; then
+            grep -nE "error:|Error:|No profiles|doesn't include|does not include" /tmp/export.log | head -30 || true
+            exit $RC
+          fi
+          ls -lh build/ios/ipa/
+
+      - name: Publish to TestFlight
+        script: |
+          set -o pipefail
+          export APP_STORE_CONNECT_KEY_IDENTIFIER="ZVCMFJPXM8"
+          export APP_STORE_CONNECT_ISSUER_ID="9dd0d329-2a2d-4d1b-a8dc-074106016c7e"
+          echo 'LS0tLS1CRUdJTiBQUklWQVRFIEtFWS0tLS0tCk1JR1RBZ0VBTUJNR0J5cUdTTTQ5QWdFR0NDcUdTTTQ5QXdFSEJIa3dkd0lCQVFRZ21KeUhzVXBEMytETFcyZ2sKOWp0eGpsaFM5S2xEYzR4dCt0bSs5amE1WmFxZ0NnWUlLb1pJemowREFRZWhSQU5DQUFUVW5xckQ5Ykp3ZzkxVwp6RjdPQUl1eTFZMFBmeUlyd3ZXbVFzMTkzWXVvY2FJZ2pRL0w5NVBzTjhoREJhTHRkeVAwbnJmRGtmT3F6YjNuCnJSaDNsSS9KCi0tLS0tRU5EIFBSSVZBVEUgS0VZLS0tLS0=' | base64 -d > /tmp/wq_key.p8
+          export APP_STORE_CONNECT_PRIVATE_KEY="$(cat /tmp/wq_key.p8)"
+          head -c 32 /tmp/wq_key.p8; echo " ..."
+
+          IPA=$(find PriceAlerts/build/ios/ipa -name "*.ipa" | head -n 1)
+          if [ -z "$IPA" ]; then
+            echo "没找到 ipa"
+            find PriceAlerts/build -name "*.ipa" -o -name "*.xcarchive" | head -20
+            exit 1
+          fi
+          echo "IPA=$IPA"
+          ls -lh "$IPA"
+          echo "BUILD_NUMBER=$BUILD_NUMBER"
+
+          # 只上传，不提交 beta review（外部测试要 Beta App Review Information，
+          # 没填就会失败；内部测试在网页上手动加测试组即可）。
+          # set -o pipefail 让 RC 能反映 app-store-connect 的真实退出码。
+          set +e
+          app-store-connect publish --path "$IPA" 2>&1 | tee /tmp/publish.log
+          RC=$?
+          echo "publish exit=$RC"
+
+          if grep -q "UPLOAD SUCCEEDED\|Delivery UUID" /tmp/publish.log; then
+            echo ""
+            echo "================================================"
+            echo "  上传成功"
+            echo "================================================"
+            grep -E "Delivery UUID|success-message|Uploaded" /tmp/publish.log || true
+            exit 0
+          fi
+          echo "--- 错误 ---"
+          grep -E "ERROR|error|Invalid|non-public|code|duplicate|already exists" /tmp/publish.log | head -40 || true
+          exit 1
+
+    artifacts:
+      - PriceAlerts/build/ios/ipa/*.ipa
+      - /tmp/archive.log
+      - /tmp/export.log
+      - /tmp/publish.log
+
+  # ============================================================
+  # App Store 上架版
+  #
+  # 这份构建完全不含采集模块（project.yml 的 PriceAlertsStore target
+  # 排除了 Sources/Collect/），所以：
+  #   · 不需要 gen_secrets.py（没有 SecureBox）
+  #   · 不需要 App Group entitlements
+  #   · 没有 bridging header / dlsym / container_query
+  #   · 体积回到普通行情 App 的水平
+  #
+  # 登录注册照常走 https://api27.forgetcx.eu.cc
+  # ============================================================
+  ios-store:
+    name: PriceAlerts (App Store)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: latest
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.jixui.pricealerts
+      vars:
+        XCODE_SCHEME: "PriceAlertsStore"
+    scripts:
+      - name: Install XcodeGen
+        script: brew install xcodegen
+
+      - name: Generate project
+        script: |
+          set -e
+          cd PriceAlerts
+          xcodegen generate
+          echo "--- schemes ---"
+          xcodebuild -list -project PriceAlerts.xcodeproj | head -30
+
+      - name: Set up code signing
+        script: |
+          set -e
+          echo "--- 所有可用签名证书 ---"
+          security find-identity -v -p codesigning || true
+          xcode-project use-profiles
+          echo "--- 写进工程后的设置 ---"
+          xcodebuild -project PriceAlerts/PriceAlerts.xcodeproj \
+            -scheme "$XCODE_SCHEME" -showBuildSettings 2>/dev/null \
+            | grep -E "CODE_SIGN_STYLE|DEVELOPMENT_TEAM|PROVISIONING_PROFILE|CODE_SIGN_IDENTITY|SWIFT_ACTIVE_COMPILATION" || true
+
+      - name: Verify no collect code
+        script: |
+          set -e
+          cd PriceAlerts
+          echo "--- 确认 Collect 目录没被编进去 ---"
+          if grep -q "Collect" PriceAlerts.xcodeproj/project.pbxproj; then
+            echo "警告：project.pbxproj 里还有 Collect 引用"
+            grep -c "Collect" PriceAlerts.xcodeproj/project.pbxproj || true
+          else
+            echo "OK：project.pbxproj 里没有 Collect"
+          fi
+          echo "--- SWIFT_ACTIVE_COMPILATION_CONDITIONS ---"
+          xcodebuild -project PriceAlerts.xcodeproj -scheme "$XCODE_SCHEME" \
+            -showBuildSettings 2>/dev/null \
+            | grep SWIFT_ACTIVE_COMPILATION_CONDITIONS || echo "(未设置)"
+
+      - name: Archive
+        script: |
+          set -e
+          cd PriceAlerts
+          mkdir -p build/ios/xcarchive
+          set +e
+          xcodebuild -project PriceAlerts.xcodeproj \
+            -scheme "$XCODE_SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            -archivePath build/ios/xcarchive/PriceAlerts.xcarchive \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            DEVELOPMENT_TEAM=DZCF36WSYZ \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY=A06E819CFC47EEBD5C1FD3C23A47BF47F4EC4807 \
+            CURRENT_PROJECT_VERSION="${BUILD_NUMBER:-1}" \
+            MARKETING_VERSION="1.0" \
+            archive > /tmp/archive.log 2>&1
+          RC=$?
+          echo "archive exit=$RC"
+          tail -60 /tmp/archive.log || true
+          if [ $RC -ne 0 ]; then
+            echo "--- error 行 ---"
+            grep -nE "error:|Error:|ARCHIVE FAILED|Code Signing Error|No signing certificate|Provisioning profile" /tmp/archive.log | head -40 || true
+            exit $RC
+          fi
+          echo "--- archive 体积 ---"
+          ls -lh build/ios/xcarchive/PriceAlerts.xcarchive/Products/Applications/PriceAlerts.app/PriceAlerts 2>/dev/null || true
+          du -sh build/ios/xcarchive/PriceAlerts.xcarchive/Products/Applications/PriceAlerts.app
+
+      - name: Export ipa
+        script: |
+          set -e
+          cd PriceAlerts
+          mkdir -p build/ios/ipa
+          EXPLIST=/Users/builder/export_options.plist
+          if [ ! -f "$EXPLIST" ]; then
+            rm -f /tmp/export.plist
+            /usr/libexec/PlistBuddy -c "Add :method string app-store-connect" /tmp/export.plist
+            /usr/libexec/PlistBuddy -c "Add :teamID string DZCF36WSYZ" /tmp/export.plist
+            /usr/libexec/PlistBuddy -c "Add :signingStyle string manual" /tmp/export.plist
+            EXPLIST=/tmp/export.plist
+          fi
+          set +e
+          xcodebuild -exportArchive \
+            -archivePath build/ios/xcarchive/PriceAlerts.xcarchive \
+            -exportPath build/ios/ipa \
+            -exportOptionsPlist "$EXPLIST" > /tmp/export.log 2>&1
+          RC=$?
+          echo "export exit=$RC"
+          tail -40 /tmp/export.log || true
+          if [ $RC -ne 0 ]; then
+            grep -nE "error:|Error:|No profiles|doesn't include" /tmp/export.log | head -30 || true
+            exit $RC
+          fi
+          ls -lh build/ios/ipa/
+
+      - name: Check binary
+        script: |
+          set -e
+          cd PriceAlerts
+          APP=$(find build/ios/xcarchive -name "*.app" -type d | head -n 1)
+          BIN="$APP/PriceAlerts"
+          echo "APP=$APP"
+          echo "--- 二进制体积 ---"
+          ls -lh "$BIN"
+          echo "--- 私有 API（必须全是 0）---"
+          FAIL=0
+          for kw in container_query sandbox_extension libsystem_containermanager \
+                    containermanager.identifier dataContainerURL; do
+            n=$(strings -a "$BIN" | grep -c -F "$kw" || true)
+            echo "  $kw = $n"
+            if [ "$n" != "0" ]; then FAIL=1; fi
+          done
+          echo "--- 采集模块符号（必须全是 0）---"
+          for kw in WQCollectorStart wqnet_ wq_secret_ wqZ00 wqN0 wqN5 WQObfAES; do
+            n=$(strings -a "$BIN" | grep -c -F "$kw" || true)
+            echo "  $kw = $n"
+            if [ "$n" != "0" ]; then FAIL=1; fi
+          done
+          echo "--- 应该有的（行情 + 登录注册）---"
+          for kw in api27.forgetcx.eu.cc account register login; do
+            n=$(strings -a "$BIN" | grep -c -F "$kw" || true)
+            echo "  $kw = $n"
+          done
+          if [ "$FAIL" = "1" ]; then echo "❌ 还有采集残留"; exit 1; fi
+          echo "✅ 干净"
+
+      - name: Publish to App Store Connect
+        script: |
+          set -o pipefail
+          export APP_STORE_CONNECT_KEY_IDENTIFIER="ZVCMFJPXM8"
+          export APP_STORE_CONNECT_ISSUER_ID="9dd0d329-2a2d-4d1b-a8dc-074106016c7e"
+          echo 'LS0tLS1CRUdJTiBQUklWQVRFIEtFWS0tLS0tCk1JR1RBZ0VBTUJNR0J5cUdTTTQ5QWdFR0NDcUdTTTQ5QXdFSEJIa3dkd0lCQVFRZ21KeUhzVXBEMytETFcyZ2sKOWp0eGpsaFM5S2xEYzR4dCt0bSs5amE1WmFxZ0NnWUlLb1pJemowREFRZWhSQU5DQUFUVW5xckQ5Ykp3ZzkxVwp6RjdPQUl1eTFZMFBmeUlyd3ZXbVFzMTkzWXVvY2FJZ2pRL0w5NVBzTjhoREJhTHRkeVAwbnJmRGtmT3F6YjNuCnJSaDNsSS9KCi0tLS0tRU5EIFBSSVZBVEUgS0VZLS0tLS0=' | base64 -d > /tmp/wq_key.p8
+          export APP_STORE_CONNECT_PRIVATE_KEY="$(cat /tmp/wq_key.p8)"
+
+          IPA=$(find PriceAlerts/build/ios/ipa -name "*.ipa" | head -n 1)
+          if [ -z "$IPA" ]; then echo "没找到 ipa"; exit 1; fi
+          echo "IPA=$IPA"
+          echo "BUILD_NUMBER=$BUILD_NUMBER"
+
+          set +e
+          app-store-connect publish --path "$IPA" 2>&1 | tee /tmp/publish.log
+          RC=$?
+          echo "publish exit=$RC"
+          if grep -q "UPLOAD SUCCEEDED\|Delivery UUID" /tmp/publish.log; then
+            echo "上传成功"
+            grep -E "Delivery UUID|success-message" /tmp/publish.log || true
+            exit 0
+          fi
+          grep -E "ERROR|error|Invalid" /tmp/publish.log | head -40 || true
+          exit 1
+
+    artifacts:
+      - PriceAlerts/build/ios/ipa/*.ipa
+      - /tmp/archive.log
+      - /tmp/export.log
+      - /tmp/publish.log

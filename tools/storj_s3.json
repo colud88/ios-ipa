@@ -1,0 +1,7 @@
+{
+  "endpoint": "https://gateway.storjshare.io",
+  "access_key": "jvevfzp2tol6ntjezkoj6kkr6c5q",
+  "secret_key": "j3ydz32f7pu5auy253tceexnxonflzdblojmthdovsxeldbsfcmeu",
+  "bucket": "kinbaseus",
+  "object": "config.example.json.enc"
+}

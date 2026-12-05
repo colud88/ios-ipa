@@ -1,0 +1,3 @@
+"CFBundleDisplayName" = "マーケット通知";
+"CFBundleName" = "マーケット通知";
+"NSLocalNetworkUsageDescription" = "暗号資産の価格を追跡し、変動時に通知します。";

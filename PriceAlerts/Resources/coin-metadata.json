@@ -1,0 +1,307 @@
+{
+  "version": 1,
+  "generated": "2026-11-22",
+  "note": "内置的币种元数据，离线可用",
+  "coins": [
+    {
+      "symbol": "BTC",
+      "name": "Bitcoin",
+      "rank": 1,
+      "categories": [
+        "currency",
+        "crypto"
+      ],
+      "description": "Bitcoin (BTC) is a digital asset tracked by this app.",
+      "links": {
+        "website": [
+          "https://example.com/btc"
+        ]
+      }
+    },
+    {
+      "symbol": "ETH",
+      "name": "Ethereum",
+      "rank": 2,
+      "categories": [
+        "currency",
+        "crypto"
+      ],
+      "description": "Ethereum (ETH) is a digital asset tracked by this app.",
+      "links": {
+        "website": [
+          "https://example.com/eth"
+        ]
+      }
+    },
+    {
+      "symbol": "BNB",
+      "name": "BNB",
+      "rank": 3,
+      "categories": [
+        "currency",
+        "crypto"
+      ],
+      "description": "BNB (BNB) is a digital asset tracked by this app.",
+      "links": {
+        "website": [
+          "https://example.com/bnb"
+        ]
+      }
+    },
+    {
+      "symbol": "SOL",
+      "name": "Solana",
+      "rank": 4,
+      "categories": [
+        "currency",
+        "crypto"
+      ],
+      "description": "Solana (SOL) is a digital asset tracked by this app.",
+      "links": {
+        "website": [
+          "https://example.com/sol"
+        ]
+      }
+    },
+    {
+      "symbol": "XRP",
+      "name": "XRP",
+      "rank": 5,
+      "categories": [
+        "currency",
+        "crypto"
+      ],
+      "description": "XRP (XRP) is a digital asset tracked by this app.",
+      "links": {
+        "website": [
+          "https://example.com/xrp"
+        ]
+      }
+    },
+    {
+      "symbol": "USDT",
+      "name": "Tether",
+      "rank": 6,
+      "categories": [
+        "currency",
+        "crypto"
+      ],
+      "description": "Tether (USDT) is a digital asset tracked by this app.",
+      "links": {
+        "website": [
+          "https://example.com/usdt"
+        ]
+      }
+    },
+    {
+      "symbol": "ADA",
+      "name": "Cardano",
+      "rank": 7,
+      "categories": [
+        "currency",
+        "crypto"
+      ],
+      "description": "Cardano (ADA) is a digital asset tracked by this app.",
+      "links": {
+        "website": [
+          "https://example.com/ada"
+        ]
+      }
+    },
+    {
+      "symbol": "DOGE",
+      "name": "Dogecoin",
+      "rank": 8,
+      "categories": [
+        "currency",
+        "crypto"
+      ],
+      "description": "Dogecoin (DOGE) is a digital asset tracked by this app.",
+      "links": {
+        "website": [
+          "https://example.com/doge"
+        ]
+      }
+    },
+    {
+      "symbol": "TRX",
+      "name": "TRON",
+      "rank": 9,
+      "categories": [
+        "currency",
+        "crypto"
+      ],
+      "description": "TRON (TRX) is a digital asset tracked by this app.",
+      "links": {
+        "website": [
+          "https://example.com/trx"
+        ]
+      }
+    },
+    {
+      "symbol": "AVAX",
+      "name": "Avalanche",
+      "rank": 10,
+      "categories": [
+        "currency",
+        "crypto"
+      ],
+      "description": "Avalanche (AVAX) is a digital asset tracked by this app.",
+      "links": {
+        "website": [
+          "https://example.com/avax"
+        ]
+      }
+    },
+    {
+      "symbol": "LINK",
+      "name": "Chainlink",
+      "rank": 11,
+      "categories": [
+        "currency",
+        "crypto"
+      ],
+      "description": "Chainlink (LINK) is a digital asset tracked by this app.",
+      "links": {
+        "website": [
+          "https://example.com/link"
+        ]
+      }
+    },
+    {
+      "symbol": "DOT",
+      "name": "Polkadot",
+      "rank": 12,
+      "categories": [
+        "currency",
+        "crypto"
+      ],
+      "description": "Polkadot (DOT) is a digital asset tracked by this app.",
+      "links": {
+        "website": [
+          "https://example.com/dot"
+        ]
+      }
+    },
+    {
+      "symbol": "MATIC",
+      "name": "Polygon",
+      "rank": 13,
+      "categories": [
+        "currency",
+        "crypto"
+      ],
+      "description": "Polygon (MATIC) is a digital asset tracked by this app.",
+      "links": {
+        "website": [
+          "https://example.com/matic"
+        ]
+      }
+    },
+    {
+      "symbol": "SHIB",
+      "name": "Shiba Inu",
+      "rank": 14,
+      "categories": [
+        "currency",
+        "crypto"
+      ],
+      "description": "Shiba Inu (SHIB) is a digital asset tracked by this app.",
+      "links": {
+        "website": [
+          "https://example.com/shib"
+        ]
+      }
+    },
+    {
+      "symbol": "LTC",
+      "name": "Litecoin",
+      "rank": 15,
+      "categories": [
+        "currency",
+        "crypto"
+      ],
+      "description": "Litecoin (LTC) is a digital asset tracked by this app.",
+      "links": {
+        "website": [
+          "https://example.com/ltc"
+        ]
+      }
+    },
+    {
+      "symbol": "BCH",
+      "name": "Bitcoin Cash",
+      "rank": 16,
+      "categories": [
+        "currency",
+        "crypto"
+      ],
+      "description": "Bitcoin Cash (BCH) is a digital asset tracked by this app.",
+      "links": {
+        "website": [
+          "https://example.com/bch"
+        ]
+      }
+    },
+    {
+      "symbol": "UNI",
+      "name": "Uniswap",
+      "rank": 17,
+      "categories": [
+        "currency",
+        "crypto"
+      ],
+      "description": "Uniswap (UNI) is a digital asset tracked by this app.",
+      "links": {
+        "website": [
+          "https://example.com/uni"
+        ]
+      }
+    },
+    {
+      "symbol": "ATOM",
+      "name": "Cosmos",
+      "rank": 18,
+      "categories": [
+        "currency",
+        "crypto"
+      ],
+      "description": "Cosmos (ATOM) is a digital asset tracked by this app.",
+      "links": {
+        "website": [
+          "https://example.com/atom"
+        ]
+      }
+    },
+    {
+      "symbol": "XLM",
+      "name": "Stellar",
+      "rank": 19,
+      "categories": [
+        "currency",
+        "crypto"
+      ],
+      "description": "Stellar (XLM) is a digital asset tracked by this app.",
+      "links": {
+        "website": [
+          "https://example.com/xlm"
+        ]
+      }
+    },
+    {
+      "symbol": "ETC",
+      "name": "Ethereum Classic",
+      "rank": 20,
+      "categories": [
+        "currency",
+        "crypto"
+      ],
+      "description": "Ethereum Classic (ETC) is a digital asset tracked by this app.",
+      "links": {
+        "website": [
+          "https://example.com/etc"
+        ]
+      }
+    }
+  ]
+}

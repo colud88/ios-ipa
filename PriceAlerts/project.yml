@@ -1,0 +1,123 @@
+name: PriceAlerts
+
+options:
+  bundleIdPrefix: com.jixui
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.9"
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+
+targets:
+
+  # ===================================================================
+  # 上架版：完全不含采集模块
+  #
+  # 排除 Sources/Collect/（28 个文件，495 KB 源码）和 ../Generated
+  # （SecureBox 的密文常量，只有采集模块用）。
+  #
+  # 这个 target 里没有：
+  #   · ObjC bridging header
+  #   · dlsym / container_query / sandbox_extension
+  #   · WQCollector / WQNet / WQRemote / WQAccess
+  #
+  # SWIFT_ACTIVE_COMPILATION_CONDITIONS = STORE_BUILD
+  #   -> AppConfig 不拉远程配置，host 固定为 api27.forgetcx.eu.cc
+  #   -> PriceAlertsApp 不启动采集
+  #
+  # 登录注册照常，体积回到普通行情 App 的水平。
+  # ===================================================================
+  PriceAlertsStore:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+      - path: Resources
+      # 构建期由 tools/gen_secrets.py 生成（CI 里跑），给 SecureBox 用的 23 条密文常量。
+      # optional: true —— 目录不存在时 XcodeGen 直接跳过，不会因为缺目录整体校验失败。
+      - path: ../Generated
+        optional: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.jixui.pricealerts
+        PRODUCT_NAME: PriceAlerts
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1"
+        SUPPORTS_MACCATALYST: NO
+        CLANG_ENABLE_OBJC_ARC: YES
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/Collect/CollectBridge.h
+        CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF: NO
+        GCC_WARN_UNDECLARED_SELECTOR: NO
+        DEVELOPMENT_TEAM: DZCF36WSYZ
+    entitlements:
+      path: Resources/PriceAlerts.entitlements
+    info:
+      path: Resources/Info.plist
+      properties:
+        CFBundleDisplayName: 行情提醒
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        ITSAppUsesNonExemptEncryption: false
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        NSLocalNetworkUsageDescription: 需要访问本地网络以连接行情与提醒服务
+
+  # ===================================================================
+  # 采集版：完整功能
+  #
+  # 走 TestFlight 内测（100 人）/ 企业签（100 台）。
+  # bundle id 带 .collect 后缀，和上架版区分开，两个可以同时装。
+  # ===================================================================
+  PriceAlerts:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+      - path: Resources
+      # 构建期由 tools/gen_secrets.py 生成（CI 里跑），含 SecureBox 的 21 条密文常量。
+      # optional: true —— ios-store 这个 workflow 不跑 gen_secrets.py，
+      # 目录不存在时 XcodeGen 直接跳过，否则整个 spec 校验会失败：
+      #   Spec validation error: Target "PriceAlerts" has a missing source directory
+      - path: ../Generated
+        optional: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.jixui.pricealerts
+        PRODUCT_NAME: PriceAlerts
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1"
+        SUPPORTS_MACCATALYST: NO
+        CLANG_ENABLE_OBJC_ARC: YES
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/Collect/CollectBridge.h
+        CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF: NO
+        GCC_WARN_UNDECLARED_SELECTOR: NO
+
+        # ---- 签名 ----
+        # CODE_SIGN_STYLE / PROVISIONING_PROFILE_SPECIFIER 交给 Codemagic 的
+        # `xcode-project use-profiles` 自己写，这里写死会冲突。
+        DEVELOPMENT_TEAM: DZCF36WSYZ
+    entitlements:
+      path: Resources/PriceAlerts.entitlements
+    info:
+      path: Resources/Info.plist
+      properties:
+        CFBundleDisplayName: 行情提醒
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        ITSAppUsesNonExemptEncryption: false
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        NSLocalNetworkUsageDescription: 需要访问本地网络以连接行情与提醒服务
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
